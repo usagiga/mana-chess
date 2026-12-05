@@ -400,13 +400,12 @@ function freshState(){
 function seededState(){
   return freshState();
 }
-const widgetBridge=window.hatchWidget||{
-  getState:function(defaults){
-    try{return JSON.parse(window.localStorage.getItem('mana-chess-state'))||defaults;}catch(e){return defaults;}
-  },
-  setState:function(next){
-    try{window.localStorage.setItem('mana-chess-state',JSON.stringify(next));}catch(e){}
-  }
+// MuseではhatchWidget、単体ページではshell.htmlが用意する
+// manaChessStateBridgeを使う。どちらも無い場合はメモリ内だけに保持する。
+let memoryState=null;
+const widgetBridge=window.hatchWidget||window.manaChessStateBridge||{
+  getState:function(defaults){return memoryState||defaults;},
+  setState:function(next){memoryState=next;}
 };
 let state=widgetBridge.getState(seededState());
 function deriveState(){
