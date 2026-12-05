@@ -1,2 +1,60 @@
 # mana-chess
-manachan chess made by Manachan (my own assistant on Muse)
+
+まなちゃん（Muse 上の自分用アシスタント）に作ってもらった、ブラウザで遊べるチェスです。
+Muse の VM から消えてしまったときに備えて、バックアップとしてこのリポジトリに置いています。
+
+**▶ 遊ぶ：** https://usagiga.github.io/mana-chess/ （GitHub Pages）
+
+## 遊び方
+
+- あなたは白番、まなちゃんが黒番です。
+- 動かしたい駒をタップ（クリック）し、続けて移動先をタップします。動ける先は緑の点・輪で表示されます。
+- ポーンが最終段に着くと、昇格先（Q / N / R / B）を選ぶボタンが出ます。
+
+| ボタン | 動作 |
+| --- | --- |
+| ヒント | 3 手読みでいちばん良さそうな手を緑枠で示します |
+| 1手戻す | 自分の手とまなちゃんの返し手をまとめて取り消します |
+| 強さ | 「やさしい」（2 手読み＋ゆらぎ大きめ）と「ふつう」（3 手読み）を切り替えます |
+| 投了 | 2 回押すと投了します |
+| 最初から | 対局をリセットします（強さの設定は残ります） |
+
+対局の状態はブラウザの `localStorage`（キー `mana-chess-state`）に保存されるので、ページを閉じても続きから指せます。
+
+## 機能
+
+- キャスリング、アンパッサン、昇格を含む合法手生成（perft で検証可能）
+- チェックメイト／ステイルメイト／50 手ルール／3 回同一局面／駒不足による引き分け判定
+- 棋譜（SAN）表示、取った駒の表示、直前の手とチェックのハイライト
+- アルファベータ探索＋駒の価値・駒位置評価表（PST）による簡易 AI
+- 依存ライブラリなし、HTML ファイル 1 つで完結
+
+## ファイル構成
+
+| パス | 内容 |
+| --- | --- |
+| `mana-chess.html` | Muse で作られたウィジェット本体（受け取ったままのバックアップ。手を加えていません） |
+| `site/shell.html` | 単体ページとして表示するための外枠。Muse 側が提供していた CSS 変数（`--hatch-widget-*`）を補い、ダークモードにも対応 |
+| `scripts/build-site.sh` | `shell.html` に `mana-chess.html` を埋め込み、`_site/index.html` を生成 |
+| `.github/workflows/pages.yml` | `main` への push（または手動実行）で GitHub Pages にデプロイ |
+
+`mana-chess.html` 自体は `<html>` や `<head>` を持たない断片なので、ブラウザで直接開いても動きますが、色の変数が未定義になるため見た目が少し崩れます。手元で確認するときはビルドしたものを開いてください。
+
+```bash
+./scripts/build-site.sh
+```
+
+生成された `_site/index.html` をブラウザで開けば遊べます。
+
+## GitHub Pages の設定
+
+初回のみ、リポジトリの **Settings → Pages → Build and deployment → Source** を **GitHub Actions** にしてください。
+以降は `main` に push するたびに自動でデプロイされます（Actions タブから手動実行も可能）。
+
+## 開発者向けメモ
+
+スクリプトは読み込み時に `globalThis.ManaChess` としてエンジン関数を公開します。ブラウザのコンソールから動作確認できます。
+
+```js
+ManaChess.perft(ManaChess.initialCore(), 3) // => 8902
+```

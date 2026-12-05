@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>まなちゃんチェス</title>
+<style>
+  /* Muse のウィジェット環境が用意していた CSS 変数を、単体ページ用に補う */
+  :root{
+    color-scheme:light dark;
+    --hatch-widget-text:#1f2328;
+    --hatch-widget-muted:#59636e;
+    --hatch-widget-border:#d0d7de;
+    --hatch-widget-surface:#f6f8fa;
+    --hatch-widget-accent:#2563eb;
+    --page-bg:#ffffff;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --hatch-widget-text:#e6edf3;
+      --hatch-widget-muted:#9198a1;
+      --hatch-widget-border:#3d444d;
+      --hatch-widget-surface:#212830;
+      --hatch-widget-accent:#4493f8;
+      --page-bg:#0d1117;
+    }
+  }
+  html,body{margin:0;background:var(--page-bg)}
+  body{padding:16px 12px 24px}
+</style>
+</head>
+<body>
+<!-- MANA_CHESS_WIDGET -->
+</body>
+</html>
