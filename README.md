@@ -46,11 +46,6 @@ Muse の VM から消えてしまったときに備えて、バックアップ�
 
 生成された `_site/index.html` をブラウザで開けば遊べます。
 
-## GitHub Pages の設定
-
-初回のみ、リポジトリの **Settings → Pages → Build and deployment → Source** を **GitHub Actions** にしてください。
-以降は `main` に push するたびに自動でデプロイされます（Actions タブから手動実行も可能）。
-
 ## 開発者向けメモ
 
 スクリプトは読み込み時に `globalThis.ManaChess` としてエンジン関数を公開します。ブラウザのコンソールから動作確認できます。
