@@ -149,3 +149,71 @@ describe('画面', () => {
     assert.match(await text('history'), /Ra8#/);
   });
 });
+
+describe('パズル', () => {
+  const nth = async (index) => {
+    await page.click('#mode');
+    for (let i = 0; i < index; i++) await page.click('#nextPuzzle');
+  };
+
+  test('パズルに切り替えると、対局用のボタンが隠れ、対局に戻ると局面も戻る', async () => {
+    await play('e2', 'e4');
+    const history = await text('history');
+    await page.click('#mode');
+    assert.equal(await text('mode'), '対局に戻る');
+    assert.match(await text('history'), /^メイトイン2 1\/\d+：/);
+    assert.match(await text('status'), /2手でチェックメイトしてみてね/);
+    assert.equal(await page.locator('#difficulty').isVisible(), false);
+    assert.equal(await page.locator('#resign').isVisible(), false);
+    assert.equal(await text('undo'), 'やり直す');
+    await page.click('#mode');
+    assert.equal(await text('mode'), 'パズル');
+    assert.equal(await text('history'), history);
+  });
+
+  test('バックランクメイト：正解を指すと黒が応じ、詰ませると解説が出る', async () => {
+    await nth(2);
+    assert.match(await text('history'), /メイトイン2 3\/\d+：守り駒をそらす/);
+    await play('e2', 'e8');
+    assert.match(await text('status'), /いい手だね。黒は Rxe8 だよ。あと1手でメイト/);
+    await play('e1', 'e8');
+    assert.match(await text('status'), /チェックメイト！よくできました。バックランクメイトだね/);
+    assert.match(await text('history'), /Qe8\+ Rxe8\s+2\. Rxe8#/);
+  });
+
+  test('間違えると案内が出て、2 回目はヒントになる', async () => {
+    await nth(2);
+    await play('g1', 'f1');
+    assert.match(await text('status'), /その手だと2手で詰まないみたい/);
+    assert.equal(await pieceAt('g1'), W.k);
+    await play('g1', 'f1');
+    assert.match(await text('status'), /ヒントだよ。黒キングは自分のポーンに囲まれて/);
+  });
+
+  test('ヒントは 1 回目が文章、2 回目で正解の初手を示す', async () => {
+    await nth(2);
+    await page.click('#hint');
+    assert.match(await text('status'), /ヒントだよ。黒キングは/);
+    await page.click('#hint');
+    assert.match(await text('status'), /ヒントだよ。Qe8\+ を見てみてね/);
+    assert.equal(await page.locator('#board .sq.hintmove').count(), 2);
+  });
+
+  test('やり直すで問題の最初の局面に戻る', async () => {
+    await nth(2);
+    await play('e2', 'e8');
+    await page.click('#undo');
+    assert.equal(await pieceAt('e2'), W.q);
+    assert.match(await text('status'), /2手でチェックメイトしてみてね/);
+  });
+
+  test('manaChessConfig でパズル固定にすると、切り替えと次の問題が隠れる', async () => {
+    await context.addInitScript(() => { window.manaChessConfig = { mode: 'puzzle', puzzleIndex: 6 }; });
+    await page.reload();
+    assert.match(await text('history'), /^タクティクス 7\/\d+：/);
+    assert.equal(await page.locator('#mode').isVisible(), false);
+    assert.equal(await page.locator('#nextPuzzle').isVisible(), false);
+    await play('e1', 'e7');
+    assert.match(await text('status'), /よくできました。ルークのピンだね/);
+  });
+});
