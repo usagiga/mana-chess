@@ -30,6 +30,16 @@
 </style>
 </head>
 <body>
+<script>
+window.manaChessStateBridge={
+  getState:function(defaults){
+    try{return JSON.parse(window.localStorage.getItem('mana-chess-state'))||defaults;}catch(e){return defaults;}
+  },
+  setState:function(next){
+    try{window.localStorage.setItem('mana-chess-state',JSON.stringify(next));}catch(e){}
+  }
+};
+</script>
 <!-- MANA_CHESS_WIDGET -->
 </body>
 </html>
