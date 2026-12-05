@@ -1,0 +1,144 @@
+// ビルド済みの _site/index.html を Chromium で開き、画面操作を確かめる。
+// 先に ./scripts/build-site.sh を実行しておくこと（npm run test:ui なら自動で実行される）。
+import { test, describe, before, after, beforeEach, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { chromium } from 'playwright';
+
+const sitePath = fileURLToPath(new URL('../_site/index.html', import.meta.url));
+const url = pathToFileURL(sitePath).href;
+
+let browser, context, page, errors;
+
+before(async () => {
+  if (!existsSync(sitePath)) throw new Error('_site/index.html がありません。先に ./scripts/build-site.sh を実行してください');
+  browser = await chromium.launch();
+});
+after(async () => { await browser?.close(); });
+
+beforeEach(async () => {
+  context = await browser.newContext();
+  // AI の応手は Math.random で揺らぐので、毎回同じ手になるよう固定する
+  await context.addInitScript(() => { Math.random = () => 0; });
+  page = await context.newPage();
+  errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  await page.goto(url);
+});
+afterEach(async () => {
+  await context.close();
+  assert.deepEqual(errors, [], 'コンソールにエラーが出ていない');
+});
+
+const sq = (name) => page.locator(`#board [aria-label="${name}"]`);
+const text = (id) => page.locator(`#${id}`).innerText();
+const pieceAt = (name) => sq(name).locator('.piece').innerText().catch(() => null);
+const play = async (from, to) => { await sq(from).click(); await sq(to).click(); };
+
+// 任意の局面から始めたいときは、保存済みの状態を書き換えて読み込み直す
+async function startFrom(fen) {
+  await page.evaluate((baseFEN) => {
+    const [, turn, , , , full] = baseFEN.split(' ');
+    localStorage.setItem('mana-chess-state', JSON.stringify({
+      revision: 0, baseFEN, baseTurn: turn, baseFull: Number(full), historyLabel: '', moves: [],
+      selected: null, lastMove: null, hintMove: null, status: 'テスト局面', gameOver: false,
+      hints: 0, pendingPromotion: null, difficulty: 'gentle', confirmResign: false,
+    }));
+  }, fen);
+  await page.reload();
+}
+
+describe('画面', () => {
+  test('初期表示：64 マスと 32 個の駒、白番の案内', async () => {
+    assert.equal(await page.locator('#board .sq').count(), 64);
+    assert.equal(await page.locator('#board .piece').count(), 32);
+    assert.equal(await page.locator('#board .piece.white').count(), 16);
+    assert.equal(await pieceAt('e1'), 'K');
+    assert.equal(await pieceAt('d8'), 'Q');
+    assert.match(await text('status'), /きみが白だよ/);
+  });
+
+  test('駒を選ぶと移動先が表示される', async () => {
+    await sq('e2').click();
+    assert.match(await sq('e2').getAttribute('class'), /selected/);
+    assert.equal(await page.locator('#board .dot').count(), 2);
+    assert.equal(await sq('e3').locator('.dot').count(), 1);
+    assert.equal(await sq('e4').locator('.dot').count(), 1);
+  });
+
+  test('1 手指すと黒が応じ、棋譜と直前の手が更新される', async () => {
+    await play('e2', 'e4');
+    assert.equal(await pieceAt('e4'), 'P');
+    assert.equal(await pieceAt('e2'), null);
+    assert.match(await text('history'), /^1\. e4 \S+$/);
+    assert.match(await text('status'), /きみは e4、わたしは \S+ だよ/);
+    assert.equal(await page.locator('#board .sq.last').count(), 2);
+  });
+
+  test('動けないマスを選ぶと案内が出る', async () => {
+    await play('e2', 'e5');
+    assert.match(await text('status'), /そこへは動けない/);
+    assert.equal(await pieceAt('e2'), 'P');
+  });
+
+  test('1手戻す：自分の手と黒の手をまとめて取り消す', async () => {
+    await play('e2', 'e4');
+    await page.click('#undo');
+    assert.equal(await text('history'), '');
+    assert.equal(await pieceAt('e2'), 'P');
+    assert.equal(await page.locator('#board .piece').count(), 32);
+  });
+
+  test('再読み込みしても対局が続きから表示される', async () => {
+    await play('e2', 'e4');
+    const history = await text('history');
+    await page.reload();
+    assert.equal(await text('history'), history);
+    assert.equal(await pieceAt('e4'), 'P');
+  });
+
+  test('最初から：盤面は戻り、強さの設定は残る', async () => {
+    await page.click('#difficulty');
+    assert.equal(await text('difficulty'), '強さ：ふつう');
+    await play('e2', 'e4');
+    await page.click('#reset');
+    assert.equal(await text('history'), '');
+    assert.equal(await pieceAt('e2'), 'P');
+    assert.equal(await text('difficulty'), '強さ：ふつう');
+  });
+
+  test('ヒント：おすすめの手が緑枠で示される', async () => {
+    await page.click('#hint');
+    assert.match(await text('status'), /ヒントだよ。\S+ がよさそうだね/);
+    assert.equal(await page.locator('#board .sq.hintmove').count(), 2);
+  });
+
+  test('投了：1 回目は確認、2 回目で終局し、以後は駒を動かせない', async () => {
+    await page.click('#resign');
+    assert.equal(await text('resign'), '本当に投了？');
+    await page.click('#resign');
+    assert.match(await text('status'), /投了だね/);
+    await sq('e2').click();
+    assert.equal(await page.locator('#board .selected').count(), 0);
+  });
+
+  test('昇格：駒を選ぶボタンが出て、選んだ駒になる', async () => {
+    await startFrom('4k3/P7/8/8/8/8/8/4K3 w - - 0 1');
+    await play('a7', 'a8');
+    assert.match(await text('status'), /どの駒に昇格する/);
+    assert.equal(await page.locator('#promotion button').count(), 4);
+    await page.click('#promotion button[aria-label="n"]');
+    assert.equal(await pieceAt('a8'), 'N');
+    assert.match(await text('history'), /a8=N/);
+  });
+
+  test('チェックメイト：勝ちの案内が出て、詰んだキングが赤枠になる', async () => {
+    await startFrom('6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1');
+    await play('a1', 'a8');
+    assert.match(await text('status'), /チェックメイト！きみの勝ち/);
+    assert.match(await sq('g8').getAttribute('class'), /check/);
+    assert.match(await text('history'), /Ra8#/);
+  });
+});

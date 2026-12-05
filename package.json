@@ -1,0 +1,14 @@
+{
+  "name": "mana-chess",
+  "private": true,
+  "description": "まなちゃんチェスのテスト用パッケージ定義（ページ自体は依存ライブラリなしで動きます）",
+  "scripts": {
+    "build": "./scripts/build-site.sh",
+    "test": "npm run test:engine && npm run test:ui",
+    "test:engine": "node --test tests/engine.test.mjs",
+    "test:ui": "./scripts/build-site.sh && node --test tests/ui.test.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}
