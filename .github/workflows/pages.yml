@@ -3,6 +3,12 @@ name: Deploy to GitHub Pages
 on:
   push:
     branches: [main]
+    # 公開されるページに影響するファイルが変わったときだけデプロイする
+    paths:
+      - mana-chess.html
+      - site/**
+      - scripts/build-site.sh
+      - .github/workflows/pages.yml
   workflow_dispatch:
 
 permissions:
