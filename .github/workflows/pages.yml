@@ -21,7 +21,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+
   build:
+    needs: test
     runs-on: ubuntu-latest
     steps:
       # このリポジトリは SHA-256 形式。actions/checkout は v6.0.3 以降で SHA-256 に対応

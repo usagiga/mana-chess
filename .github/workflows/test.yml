@@ -1,0 +1,44 @@
+name: Test
+
+on:
+  pull_request:
+    paths:
+      - mana-chess.html
+      - site/**
+      - scripts/**
+      - tests/**
+      - package.json
+      - package-lock.json
+      - .github/workflows/test.yml
+      - .github/workflows/pages.yml
+  # Pages のデプロイ前にも呼び出す
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  engine:
+    name: エンジン
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      # 依存ライブラリは不要
+      - run: npm run test:engine
+
+  ui:
+    name: 画面
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:ui

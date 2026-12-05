@@ -65,7 +65,10 @@ mana-chess.html を取得して、Museのチャット内で遊べるチェス盤
 | `mana-chess.html` | Muse で作られたウィジェット本体（受け取ったままのバックアップ。手を加えていません） |
 | `site/shell.html` | 単体ページとして表示するための外枠。Muse 側が提供していた CSS 変数（`--hatch-widget-*`）を補い、ダークモードにも対応 |
 | `scripts/build-site.sh` | `shell.html` に `mana-chess.html` を埋め込み、`_site/index.html` を生成 |
-| `.github/workflows/pages.yml` | `main` への push（または手動実行）で GitHub Pages にデプロイ |
+| `.github/workflows/pages.yml` | ページに関係するファイルが `main` で変わったとき（または手動実行）に、テストを通してから GitHub Pages にデプロイ |
+| `tests/engine.test.mjs` | エンジンのテスト（合法手の生成、終局判定、棋譜表記、AI） |
+| `tests/ui.test.mjs` | 画面のテスト（Playwright で実際にクリックして確認） |
+| `.github/workflows/test.yml` | PR でテストを実行。Pages のデプロイ前にも呼ばれる |
 
 `mana-chess.html` 自体は `<html>` や `<head>` を持たない断片なので、ブラウザで直接開いても動きますが、色の変数が未定義になるため見た目が少し崩れます。手元で確認するときはビルドしたものを開いてください。
 
@@ -82,3 +85,29 @@ mana-chess.html を取得して、Museのチャット内で遊べるチェス盤
 ```js
 ManaChess.perft(ManaChess.initialCore(), 3) // => 8902
 ```
+
+## テスト
+
+テストは `mana-chess.html` を読み込むだけで、書き換えません。
+
+エンジンのテストは Node.js 22 以降があれば、依存ライブラリなしで動きます。`mana-chess.html` の `<script>` 部分を Node の `vm` で実行し、`ManaChess` の関数を直接呼んで確かめます。
+
+```bash
+npm run test:engine
+```
+
+画面のテストは Playwright で Chromium を動かします。ページをビルドしてから、実際にクリックして確かめます。AI の応手が毎回同じになるよう、`Math.random` を固定しています。
+
+```bash
+npm ci
+```
+
+```bash
+npx playwright install chromium
+```
+
+```bash
+npm run test:ui
+```
+
+`npm test` で両方を続けて実行できます。
