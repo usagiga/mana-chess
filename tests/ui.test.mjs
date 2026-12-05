@@ -34,7 +34,10 @@ afterEach(async () => {
 
 const sq = (name) => page.locator(`#board [aria-label="${name}"]`);
 const text = (id) => page.locator(`#${id}`).innerText();
-const pieceAt = (name) => sq(name).locator('.piece').innerText().catch(() => null);
+// 駒は Unicode のチェス記号＋U+FE0E（絵文字ではなく文字として表示させる指定）
+const W = { k: '\u2654\uFE0E', q: '\u2655\uFE0E', r: '\u2656\uFE0E', b: '\u2657\uFE0E', n: '\u2658\uFE0E', p: '\u2659\uFE0E' };
+const B = { k: '\u265A\uFE0E', q: '\u265B\uFE0E', r: '\u265C\uFE0E', b: '\u265D\uFE0E', n: '\u265E\uFE0E', p: '\u265F\uFE0E' };
+const pieceAt = (name) => sq(name).locator('.piece').textContent({ timeout: 1000 }).catch(() => null);
 const play = async (from, to) => { await sq(from).click(); await sq(to).click(); };
 
 // 任意の局面から始めたいときは、保存済みの状態を書き換えて読み込み直す
@@ -55,8 +58,9 @@ describe('画面', () => {
     assert.equal(await page.locator('#board .sq').count(), 64);
     assert.equal(await page.locator('#board .piece').count(), 32);
     assert.equal(await page.locator('#board .piece.white').count(), 16);
-    assert.equal(await pieceAt('e1'), 'K');
-    assert.equal(await pieceAt('d8'), 'Q');
+    assert.equal(await pieceAt('e1'), W.k);
+    assert.equal(await pieceAt('d8'), B.q);
+    assert.equal(await pieceAt('e7'), B.p);
     assert.match(await text('status'), /きみが白だよ/);
   });
 
@@ -70,7 +74,7 @@ describe('画面', () => {
 
   test('1 手指すと黒が応じ、棋譜と直前の手が更新される', async () => {
     await play('e2', 'e4');
-    assert.equal(await pieceAt('e4'), 'P');
+    assert.equal(await pieceAt('e4'), W.p);
     assert.equal(await pieceAt('e2'), null);
     assert.match(await text('history'), /^1\. e4 \S+$/);
     assert.match(await text('status'), /きみは e4、わたしは \S+ だよ/);
@@ -80,14 +84,14 @@ describe('画面', () => {
   test('動けないマスを選ぶと案内が出る', async () => {
     await play('e2', 'e5');
     assert.match(await text('status'), /そこへは動けない/);
-    assert.equal(await pieceAt('e2'), 'P');
+    assert.equal(await pieceAt('e2'), W.p);
   });
 
   test('1手戻す：自分の手と黒の手をまとめて取り消す', async () => {
     await play('e2', 'e4');
     await page.click('#undo');
     assert.equal(await text('history'), '');
-    assert.equal(await pieceAt('e2'), 'P');
+    assert.equal(await pieceAt('e2'), W.p);
     assert.equal(await page.locator('#board .piece').count(), 32);
   });
 
@@ -96,7 +100,7 @@ describe('画面', () => {
     const history = await text('history');
     await page.reload();
     assert.equal(await text('history'), history);
-    assert.equal(await pieceAt('e4'), 'P');
+    assert.equal(await pieceAt('e4'), W.p);
   });
 
   test('最初から：盤面は戻り、強さの設定は残る', async () => {
@@ -105,7 +109,7 @@ describe('画面', () => {
     await play('e2', 'e4');
     await page.click('#reset');
     assert.equal(await text('history'), '');
-    assert.equal(await pieceAt('e2'), 'P');
+    assert.equal(await pieceAt('e2'), W.p);
     assert.equal(await text('difficulty'), '強さ：ふつう');
   });
 
@@ -128,9 +132,12 @@ describe('画面', () => {
     await startFrom('4k3/P7/8/8/8/8/8/4K3 w - - 0 1');
     await play('a7', 'a8');
     assert.match(await text('status'), /どの駒に昇格する/);
-    assert.equal(await page.locator('#promotion button').count(), 4);
-    await page.click('#promotion button[aria-label="n"]');
-    assert.equal(await pieceAt('a8'), 'N');
+    assert.deepEqual(
+      await page.locator('#promotion button').evaluateAll((els) => els.map((e) => [e.getAttribute('aria-label'), e.textContent])),
+      [['クイーン', W.q], ['ナイト', W.n], ['ルーク', W.r], ['ビショップ', W.b]],
+    );
+    await page.click('#promotion button[aria-label="ナイト"]');
+    assert.equal(await pieceAt('a8'), W.n);
     assert.match(await text('history'), /a8=N/);
   });
 
