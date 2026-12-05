@@ -18,7 +18,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      # このリポジトリは SHA-256 形式。actions/checkout は v6.0.3 以降で SHA-256 に対応
+      - uses: actions/checkout@v7
       - uses: actions/configure-pages@v5
       - name: Build site
         run: ./scripts/build-site.sh _site
