@@ -1,9 +1,11 @@
-<div class="wrap">
+<div class="wrap" id="manaChess" data-mode="both" data-puzzle-index="0">
   <div id="status"></div>
   <div id="captured"></div>
   <div id="board"></div>
   <div id="promotion"></div>
   <div id="controls">
+    <button id="mode" type="button">パズル</button>
+    <button id="nextPuzzle" type="button" style="display:none">次の問題</button>
     <button id="hint" type="button">ヒント</button>
     <button id="undo" type="button">1手戻す</button>
     <button id="difficulty" type="button">強さ：やさしい</button>
@@ -385,7 +387,275 @@ function replaySANHistory(sans,baseCore){
   }
   return {core:core,history:history,snapshots:snapshots,lastMove:lastMove,positionCounts:counts};
 }
-globalThis.ManaChess={parseFEN:parseFEN,initialCore:initialCore,genLegal:genLegal,applyMove:applyMove,gameStatus:gameStatus,moveToSAN:moveToSAN,perft:perft,sqIndex:sqIndex,sqName:sqName,chooseMove:chooseMove,bestMove:bestMove,replaySANHistory:replaySANHistory};
+/*
+ * パズルの作問方法
+ *
+ * 問題は白番の局面として PUZZLES へ追加する。正解判定と黒の応手は
+ * 下の探索関数が担当するので、作問側は局面と目標、ヒント、解説を用意する。
+ *
+ * メイト問題の例:
+ * {
+ *   id:'example-mate', type:'mate', mateIn:2,
+ *   title:'タイトル', theme:'テーマ',
+ *   fen:'... w - - 0 1',
+ *   hint:'ヒント', explanation:'解説'
+ * }
+ * mateIn は白の手数。指定手数ちょうどで詰み、正解の初手が1つだけの
+ * 問題を想定している。
+ *
+ * タクティクス問題の例:
+ * {
+ *   id:'example-tactic', type:'tactic',
+ *   title:'タイトル', theme:'テーマ',
+ *   fen:'... w - - 0 1',
+ *   goal:{kind:'material', gain:500, moves:2},
+ *   hint:'ヒント', explanation:'解説'
+ * }
+ * moves は白の手数。gain は初期局面からの駒得をセンチポーンで表し、
+ * ポーン=100、ナイト=320、ビショップ=330、ルーク=500、クイーン=900。
+ * 黒の取り返しまで含め、黒が最善に応じても gain 以上を保証できる
+ * 手だけを正解とする。
+ *
+ * 追加した問題は、ブラウザのコンソールやNodeで
+ * ManaChess.validatePuzzle(puzzle).valid が true になることを確認する。
+ * 駒が多い局面では探索が重くなるため、作問では駒数を絞るのがおすすめ。
+ */
+const PUZZLES=[
+  {
+    id:'smothered-mate',type:'mate',mateIn:2,title:'スモザードメイト',theme:'味方の駒で逃げ道を塞ぐ',
+    fen:'kr6/pp6/1q6/1N6/8/Q7/PP6/1K6 w - - 0 1',
+    hint:'黒キングの逃げマスは、黒の駒で全部塞がれてるよ。',
+    explanation:'黒クイーンがa7へ来ることで、黒キングの逃げ道を自分で塞いじゃう形だね。'
+  },
+  {
+    id:'anastasia-mate',type:'mate',mateIn:2,title:'アナスタシアメイト',theme:'ナイトで逃げ道を消す',
+    fen:'5r1k/p3N1pp/3p4/4n3/8/8/P3Q3/6KR w - - 0 1',
+    hint:'白ナイトe7は、黒キングの逃げマスg8とg6を見てるよ。',
+    explanation:'ルークを捨てて黒キングをh7へ引っ張り出し、クイーンでhファイルから詰ませる形だね。'
+  },
+  {
+    id:'back-rank-mate',type:'mate',mateIn:2,title:'バックランクメイト',theme:'守り駒をそらす',
+    fen:'r5k1/5ppp/8/8/8/8/4Q3/4R1K1 w - - 0 1',
+    hint:'黒キングは自分のポーンに囲まれて、8段目から逃げられないよ。',
+    explanation:'クイーンを捨てて黒ルークをe8へ引き寄せ、もう1つのルークで8段目を詰ませる形だね。'
+  },
+  {
+    id:'opera-mate',type:'mate',mateIn:2,title:'オペラメイト',theme:'ビショップに守られたルーク',
+    fen:'4k3/5ppp/2n5/6B1/8/1Q6/8/3R2K1 w - - 0 1',
+    hint:'白ビショップg5は、e7を通ってd8まで見てるよ。',
+    explanation:'クイーンを捨てて黒ナイトに取らせ、ビショップに守られたルークをd8へ入れる形だね。'
+  },
+  {
+    id:'back-rank-mate-3',type:'mate',mateIn:3,title:'バックランクメイト・3手',theme:'キングを追い出して守り駒をそらす',
+    fen:'r3bk2/5ppp/8/8/8/8/4Q3/4R1K1 w - - 0 1',
+    hint:'黒キングをg8へ追い出してから、8段目の守り駒を見てみよう。',
+    explanation:'クイーンで黒キングをg8へ追い出し、ビショップを取って黒ルークをe8へ引き寄せ、ルークで詰ませる形だね。'
+  },
+  {
+    id:'knight-fork',type:'tactic',title:'ナイトフォーク',theme:'キングとクイーンを同時に狙う',
+    fen:'2q3k1/5ppp/8/3N4/8/8/8/6K1 w - - 0 1',
+    goal:{kind:'material',gain:500,moves:2},
+    hint:'チェックをかけながら、黒クイーンも狙えるマスを探してみよう。',
+    explanation:'ナイトでチェックをかけると黒キングが逃げるしかなく、次にクイーンを取れる形だね。'
+  },
+  {
+    id:'rook-pin',type:'tactic',title:'ルークのピン',theme:'キングの前にいる駒を取る',
+    fen:'4k3/4q3/8/8/8/8/8/4R1K1 w - - 0 1',
+    goal:{kind:'material',gain:300,moves:1},
+    hint:'黒クイーンの後ろには、黒キングがいるよ。',
+    explanation:'クイーンを取ると黒キングに取り返されるけど、クイーンとルークの交換で駒得になる形だね。'
+  }
+];
+function matingMoves(core){
+  return genLegal(core,core.turn).filter(function(move){
+    const next=applyMove(core,move);
+    return inCheck(next,next.turn)&&genLegal(next,next.turn).length===0;
+  });
+}
+function orderedPuzzleMoves(core,color){
+  return genLegal(core,color).map(function(move){
+    const next=applyMove(core,move);
+    let score=0;
+    if(inCheck(next,opp(color)))score+=10000;
+    if(move.captured)score+=VALUES[typeOf(move.captured)];
+    if(move.promotion)score+=VALUES[move.promotion];
+    return {move:move,score:score};
+  }).sort(function(a,b){return b.score-a.score;}).map(function(item){return item.move;});
+}
+function forcedMateDistance(core,limit,cache){
+  cache=cache||new Map();
+  const cacheKey=positionKey(core)+'|'+limit;
+  if(cache.has(cacheKey))return cache.get(cacheKey);
+  let result=Infinity;
+  if(limit>=1&&core.turn==='w'){
+    if(matingMoves(core).length){
+      result=1;
+    }else if(limit>1){
+      for(const key of orderedPuzzleMoves(core,'w')){
+        const afterKey=applyMove(core,key);
+        const defenses=genLegal(afterKey,'b');
+        if(!defenses.length)continue;
+        let worst=0;
+        let works=true;
+        for(const defense of defenses){
+          const distance=forcedMateDistance(applyMove(afterKey,defense),limit-1,cache);
+          if(!isFinite(distance)){works=false;break;}
+          worst=Math.max(worst,distance+1);
+          if(worst>=result){works=false;break;}
+        }
+        if(works)result=Math.min(result,worst);
+        if(result===2)break;
+      }
+    }
+  }
+  cache.set(cacheKey,result);
+  return result;
+}
+function solutionForKey(core,key,mateIn,cache){
+  const afterKey=applyMove(core,key);
+  if(inCheck(afterKey,'b')&&genLegal(afterKey,'b').length===0){
+    return {key:key,keySAN:moveToSAN(core,key),distance:1,defenses:[]};
+  }
+  if(mateIn<=1)return null;
+  const defenses=genLegal(afterKey,'b');
+  if(!defenses.length)return null;
+  const defenseDetails=[];
+  let distance=0;
+  for(const defense of defenses){
+    const afterDefense=applyMove(afterKey,defense);
+    const remaining=forcedMateDistance(afterDefense,mateIn-1,cache);
+    if(!isFinite(remaining))return null;
+    distance=Math.max(distance,remaining+1);
+    defenseDetails.push({
+      move:defense,
+      san:moveToSAN(afterKey,defense),
+      distance:remaining+1,
+      mates:remaining===1?matingMoves(afterDefense).map(function(move){return moveToSAN(afterDefense,move);}):[]
+    });
+  }
+  if(distance>mateIn)return null;
+  return {key:key,keySAN:moveToSAN(core,key),distance:distance,defenses:defenseDetails};
+}
+function mateSolutions(core,mateIn){
+  if(core.turn!=='w'||mateIn<1)return [];
+  const cache=new Map();
+  const solutions=[];
+  for(const key of orderedPuzzleMoves(core,'w')){
+    const solution=solutionForKey(core,key,mateIn,cache);
+    if(solution)solutions.push(solution);
+  }
+  return solutions;
+}
+function firstMateSolution(core,mateIn){
+  if(core.turn!=='w'||mateIn<1)return null;
+  const cache=new Map();
+  for(const key of orderedPuzzleMoves(core,'w')){
+    const solution=solutionForKey(core,key,mateIn,cache);
+    if(solution)return solution;
+  }
+  return null;
+}
+function mateInTwoSolutions(core){
+  return mateSolutions(core,2).filter(function(solution){return solution.distance===2;});
+}
+function materialBalance(core){
+  let score=0;
+  for(const p of core.board){
+    if(p)score+=colorOf(p)==='w'?VALUES[typeOf(p)]:-VALUES[typeOf(p)];
+  }
+  return score;
+}
+function tacticGain(core,movesLeft,baseBalance,alpha,beta){
+  alpha=alpha===undefined?-Infinity:alpha;
+  beta=beta===undefined?Infinity:beta;
+  const legal=genLegal(core,core.turn);
+  if(!legal.length){
+    if(inCheck(core,core.turn))return core.turn==='b'?100000:-100000;
+    return materialBalance(core)-baseBalance;
+  }
+  if(core.turn==='w'&&movesLeft<=0)return materialBalance(core)-baseBalance;
+  if(core.turn==='w'){
+    let best=-Infinity;
+    for(const move of orderedPuzzleMoves(core,'w')){
+      const score=tacticGain(applyMove(core,move),movesLeft-1,baseBalance,alpha,beta);
+      if(score>best)best=score;
+      if(best>alpha)alpha=best;
+      if(alpha>=beta)break;
+    }
+    return best;
+  }
+  let best=Infinity;
+  for(const move of orderedPuzzleMoves(core,'b')){
+    const score=tacticGain(applyMove(core,move),movesLeft,baseBalance,alpha,beta);
+    if(score<best)best=score;
+    if(best<beta)beta=best;
+    if(alpha>=beta)break;
+  }
+  return best;
+}
+function solutionForTacticKey(core,key,puzzle,baseBalance,movesLeft){
+  const goal=puzzle.goal||{};
+  const afterKey=applyMove(core,key);
+  if(inCheck(afterKey,'b')&&genLegal(afterKey,'b').length===0){
+    return {key:key,keySAN:moveToSAN(core,key),gain:100000,defenses:[]};
+  }
+  const defenses=genLegal(afterKey,'b');
+  if(!defenses.length)return null;
+  const defenseDetails=[];
+  let gain=Infinity;
+  for(const defense of defenses){
+    const afterDefense=applyMove(afterKey,defense);
+    const defenseGain=tacticGain(afterDefense,movesLeft-1,baseBalance);
+    gain=Math.min(gain,defenseGain);
+    defenseDetails.push({
+      move:defense,
+      san:moveToSAN(afterKey,defense),
+      gain:defenseGain
+    });
+  }
+  if(gain<(goal.gain||0))return null;
+  return {key:key,keySAN:moveToSAN(core,key),gain:gain,defenses:defenseDetails};
+}
+function tacticSolutions(core,puzzle){
+  if(core.turn!=='w')return [];
+  const baseBalance=materialBalance(core);
+  const moves=(puzzle.goal&&puzzle.goal.moves)||1;
+  const solutions=[];
+  for(const key of orderedPuzzleMoves(core,'w')){
+    const solution=solutionForTacticKey(core,key,puzzle,baseBalance,moves);
+    if(solution)solutions.push(solution);
+  }
+  return solutions;
+}
+function firstTacticSolution(core,puzzle,baseBalance,movesLeft){
+  if(core.turn!=='w')return null;
+  for(const key of orderedPuzzleMoves(core,'w')){
+    const solution=solutionForTacticKey(core,key,puzzle,baseBalance,movesLeft);
+    if(solution)return solution;
+  }
+  return null;
+}
+function validatePuzzle(puzzle){
+  const core=parseFEN(puzzle.fen);
+  if(puzzle.type==='tactic'){
+    const solutions=tacticSolutions(core,puzzle);
+    return {
+      valid:solutions.length===1,
+      type:'tactic',
+      goal:puzzle.goal,
+      solutions:solutions
+    };
+  }
+  const mateIn=puzzle.mateIn||2;
+  const solutions=mateSolutions(core,mateIn);
+  return {
+    valid:solutions.length===1&&solutions[0].distance===mateIn,
+    type:'mate',
+    mateIn:mateIn,
+    solutions:solutions
+  };
+}
+globalThis.ManaChess={parseFEN:parseFEN,initialCore:initialCore,genLegal:genLegal,applyMove:applyMove,gameStatus:gameStatus,moveToSAN:moveToSAN,perft:perft,sqIndex:sqIndex,sqName:sqName,chooseMove:chooseMove,bestMove:bestMove,replaySANHistory:replaySANHistory,PUZZLES:PUZZLES,matingMoves:matingMoves,forcedMateDistance:forcedMateDistance,solutionForKey:solutionForKey,mateSolutions:mateSolutions,firstMateSolution:firstMateSolution,mateInTwoSolutions:mateInTwoSolutions,materialBalance:materialBalance,tacticGain:tacticGain,solutionForTacticKey:solutionForTacticKey,tacticSolutions:tacticSolutions,firstTacticSolution:firstTacticSolution,validatePuzzle:validatePuzzle};
 
 if(typeof document==='undefined'||!document.getElementById('board'))return;
 // 白駒と黒駒で別々のUnicode記号を使い、末尾のU+FE0Eで
@@ -394,8 +664,73 @@ const glyph={
   w:{k:'\u2654\uFE0E',q:'\u2655\uFE0E',r:'\u2656\uFE0E',b:'\u2657\uFE0E',n:'\u2658\uFE0E',p:'\u2659\uFE0E'},
   b:{k:'\u265A\uFE0E',q:'\u265B\uFE0E',r:'\u265C\uFE0E',b:'\u265D\uFE0E',n:'\u265E\uFE0E',p:'\u265F\uFE0E'}
 };
+/*
+ * 表示モードの設定方法
+ *
+ * この断片のスクリプトより前に window.manaChessConfig を置くか、
+ * ルート要素の data-mode / data-puzzle-index / data-allow-next-puzzle
+ * 属性で指定する。両方ある場合は window.manaChessConfig が優先される。
+ *
+ * 対局固定:
+ *   window.manaChessConfig = {mode:'game'};
+ * 指定パズル固定（puzzleIndex は0始まり）:
+ *   window.manaChessConfig = {mode:'puzzle', puzzleIndex:5};
+ * 切り替え可能（デフォルト。puzzleIndex は最初に開く問題）:
+ *   window.manaChessConfig = {mode:'both', puzzleIndex:0};
+ *
+ * data属性で書く場合は、ルート要素をたとえば次のようにする。
+ *   <div class="wrap" id="manaChess" data-mode="puzzle" data-puzzle-index="5">
+ *
+ * パズル固定では「次の問題」を隠すのがデフォルト。表示したい場合は
+ * allowNextPuzzle:true（data属性では data-allow-next-puzzle="true"）を付ける。
+ * 保存済み状態が設定と違うモードでも、表示時に設定側へ寄せる。
+ */
+function readManaChessConfig(){
+  const root=document.getElementById('manaChess');
+  const dataset=root&&root.dataset?root.dataset:{};
+  const external=window.manaChessConfig||{};
+  const mode=external.mode||dataset.mode||'both';
+  const rawIndex=external.puzzleIndex!==undefined?external.puzzleIndex:dataset.puzzleIndex;
+  let puzzleIndex=parseInt(rawIndex,10);
+  if(!isFinite(puzzleIndex))puzzleIndex=0;
+  puzzleIndex=Math.max(0,Math.min(PUZZLES.length-1,puzzleIndex));
+  let allowNextPuzzle;
+  if(external.allowNextPuzzle!==undefined)allowNextPuzzle=!!external.allowNextPuzzle;
+  else if(dataset.allowNextPuzzle!==undefined)allowNextPuzzle=dataset.allowNextPuzzle==='true';
+  else allowNextPuzzle=mode!=='puzzle';
+  return {
+    mode:['game','puzzle','both'].indexOf(mode)>=0?mode:'both',
+    puzzleIndex:puzzleIndex,
+    allowNextPuzzle:allowNextPuzzle
+  };
+}
+const manaChessConfig=readManaChessConfig();
+function normalizeStateForConfig(input){
+  const normalized=Object.assign({},freshState(),input||{});
+  if(manaChessConfig.mode==='both')return normalized;
+  if(manaChessConfig.mode==='game'){
+    if(normalized.mode==='game')return normalized;
+    const savedPuzzle=snapshotState(normalized);
+    if(normalized.savedGame){
+      return Object.assign({},freshState(),normalized.savedGame,{
+        mode:'game',savedPuzzle:savedPuzzle,savedGame:null,difficulty:normalized.difficulty
+      });
+    }
+    return Object.assign({},freshState(),{savedPuzzle:savedPuzzle,difficulty:normalized.difficulty});
+  }
+  const index=manaChessConfig.puzzleIndex;
+  if(normalized.mode==='puzzle'&&normalized.puzzleIndex===index)return normalized;
+  if(normalized.savedPuzzle&&normalized.savedPuzzle.puzzleIndex===index){
+    return Object.assign({},freshState(),normalized.savedPuzzle,{
+      mode:'puzzle',puzzleIndex:index,
+      savedGame:normalized.mode==='game'?snapshotState(normalized):normalized.savedGame,
+      savedPuzzle:null,difficulty:normalized.difficulty
+    });
+  }
+  return puzzleState(index,normalized);
+}
 function freshState(){
-  return {revision:0,baseFEN:'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',baseTurn:'w',baseFull:1,historyLabel:'',moves:[],selected:null,lastMove:null,hintMove:null,status:'きみが白だよ。駒をタップして、移動先をタップしてね。',gameOver:false,hints:0,pendingPromotion:null,difficulty:'gentle',confirmResign:false};
+  return {revision:0,mode:'game',puzzleIndex:0,puzzleAttempts:0,puzzleSolved:false,savedGame:null,savedPuzzle:null,baseFEN:'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',baseTurn:'w',baseFull:1,historyLabel:'',moves:[],selected:null,lastMove:null,hintMove:null,status:'きみが白だよ。駒をタップして、移動先をタップしてね。',gameOver:false,hints:0,pendingPromotion:null,difficulty:'gentle',confirmResign:false};
 }
 function seededState(){
   return freshState();
@@ -407,7 +742,7 @@ const widgetBridge=window.hatchWidget||window.manaChessStateBridge||{
   getState:function(defaults){return memoryState||defaults;},
   setState:function(next){memoryState=next;}
 };
-let state=widgetBridge.getState(seededState());
+let state=normalizeStateForConfig(widgetBridge.getState(seededState()));
 function deriveState(){
   return replaySANHistory(state.moves||[],parseFEN(state.baseFEN));
 }
@@ -421,6 +756,130 @@ function save(next){
 function legalFrom(sq,core){
   core=core||deriveState().core;
   return genLegal(core,'w').filter(function(m){return m.from===sq;});
+}
+function currentPuzzle(){
+  return PUZZLES[state.puzzleIndex||0]||PUZZLES[0];
+}
+function snapshotState(source){
+  const copy=Object.assign({},source);
+  delete copy.savedGame;
+  delete copy.savedPuzzle;
+  delete copy.revision;
+  return copy;
+}
+function puzzleMoveLimit(puzzle){
+  return puzzle.type==='tactic'?((puzzle.goal&&puzzle.goal.moves)||1):(puzzle.mateIn||2);
+}
+function puzzleState(index,source){
+  source=source||state;
+  const puzzle=PUZZLES[index];
+  const isTactic=puzzle.type==='tactic';
+  return Object.assign({},freshState(),{
+    mode:'puzzle',puzzleIndex:index,
+    savedGame:source.mode==='game'?snapshotState(source):source.savedGame,
+    baseFEN:puzzle.fen,
+    historyLabel:(isTactic?'タクティクス':'メイトイン'+(puzzle.mateIn||2))+' '+(index+1)+'/'+PUZZLES.length+'：'+puzzle.theme,
+    status:isTactic?'白番だよ。'+puzzleMoveLimit(puzzle)+'手以内に駒得してみてね。':'白番だよ。'+(puzzle.mateIn||2)+'手でチェックメイトしてみてね。',
+    difficulty:source.difficulty
+  });
+}
+function startPuzzle(index){
+  save(puzzleState(index));
+}
+function toggleMode(){
+  if(manaChessConfig.mode!=='both')return;
+  if(state.mode!=='puzzle'){
+    if(state.savedPuzzle){
+      save(Object.assign({},freshState(),state.savedPuzzle,{
+        savedGame:snapshotState(state),savedPuzzle:null,difficulty:state.difficulty
+      }));
+    }else{
+      startPuzzle(manaChessConfig.puzzleIndex);
+    }
+    return;
+  }
+  const savedPuzzle=snapshotState(state);
+  const game=state.savedGame?Object.assign({},freshState(),state.savedGame):freshState();
+  save(Object.assign({},game,{
+    mode:'game',savedPuzzle:savedPuzzle,savedGame:null,difficulty:state.difficulty
+  }));
+}
+function choosePuzzleDefense(solution){
+  return solution.defenses.slice().sort(function(a,b){
+    const av=a.move.captured?VALUES[typeOf(a.move.captured)]:0;
+    const bv=b.move.captured?VALUES[typeOf(b.move.captured)]:0;
+    return b.distance-a.distance||bv-av||a.san.localeCompare(b.san);
+  })[0];
+}
+function chooseTacticDefense(solution){
+  return solution.defenses.slice().sort(function(a,b){
+    const av=a.move.captured?VALUES[typeOf(a.move.captured)]:0;
+    const bv=b.move.captured?VALUES[typeOf(b.move.captured)]:0;
+    return a.gain-b.gain||bv-av||a.san.localeCompare(b.san);
+  })[0];
+}
+function puzzleRemaining(){
+  return puzzleMoveLimit(currentPuzzle())-Math.floor((state.moves||[]).length/2);
+}
+function executePuzzleMove(move){
+  const core=deriveState().core;
+  const puzzle=currentPuzzle();
+  const remaining=puzzleRemaining();
+  const userSAN=moveToSAN(core,move);
+  if(puzzle.type==='tactic'){
+    const baseBalance=materialBalance(parseFEN(puzzle.fen));
+    const solution=solutionForTacticKey(core,move,puzzle,baseBalance,remaining);
+    if(!solution){
+      const attempts=(state.puzzleAttempts||0)+1;
+      save(Object.assign({},state,{
+        selected:null,hintMove:null,puzzleAttempts:attempts,pendingPromotion:null,
+        status:attempts>=2?'ヒントだよ。'+puzzle.hint:'その手だと'+remaining+'手以内に目標の駒得にならないみたい。'
+      }));
+      return;
+    }
+    if(!solution.defenses.length){
+      save(Object.assign({},state,{
+        moves:(state.moves||[]).concat([userSAN]),selected:null,hintMove:null,
+        lastMove:{from:move.from,to:move.to},gameOver:true,puzzleSolved:true,pendingPromotion:null,
+        status:'チェックメイト！よくできました。'+puzzle.title+'だね。'+puzzle.explanation
+      }));
+      return;
+    }
+    const defense=chooseTacticDefense(solution);
+    const solved=remaining<=1;
+    const showDefense=!solved||!!defense.move.captured;
+    save(Object.assign({},state,{
+      moves:(state.moves||[]).concat(showDefense?[userSAN,defense.san]:[userSAN]),selected:null,hintMove:null,
+      lastMove:showDefense?{from:defense.move.from,to:defense.move.to}:{from:move.from,to:move.to},
+      gameOver:solved,puzzleSolved:solved,pendingPromotion:null,
+      status:solved?'よくできました。'+puzzle.title+'だね。'+puzzle.explanation:'いい手だね。黒は '+defense.san+' だよ。あと'+(remaining-1)+'手で駒得を決めてね。'
+    }));
+    return;
+  }
+  const solution=solutionForKey(core,move,remaining);
+  if(!solution){
+    const attempts=(state.puzzleAttempts||0)+1;
+    const checked=gameStatus(applyMove(core,move))==='check';
+    save(Object.assign({},state,{
+      selected:null,hintMove:null,puzzleAttempts:attempts,pendingPromotion:null,
+      status:attempts>=2?'ヒントだよ。'+puzzle.hint:(checked?'いいチェックだね。でも、その手だと'+remaining+'手で詰まないみたい。':'その手だと'+remaining+'手で詰まないみたい。黒キングの逃げマスを見てみよう。')
+    }));
+    return;
+  }
+  if(solution.distance===1){
+    save(Object.assign({},state,{
+      moves:(state.moves||[]).concat([userSAN]),selected:null,hintMove:null,
+      lastMove:{from:move.from,to:move.to},gameOver:true,puzzleSolved:true,pendingPromotion:null,
+      status:'チェックメイト！よくできました。'+puzzle.title+'だね。'+puzzle.explanation
+    }));
+    return;
+  }
+  const defense=choosePuzzleDefense(solution);
+  save(Object.assign({},state,{
+    moves:(state.moves||[]).concat([userSAN,defense.san]),selected:null,hintMove:null,
+    lastMove:{from:defense.move.from,to:defense.move.to},pendingPromotion:null,
+    status:'いい手だね。黒は '+defense.san+' だよ。あと'+(remaining-1)+'手でメイトだよ。'
+  }));
 }
 function capturedText(core){
   const start={p:8,n:2,b:2,r:2,q:1};
@@ -456,9 +915,15 @@ function historyText(){
 function render(){
   const core=deriveState().core;
   document.getElementById('status').textContent=state.status;
-  document.getElementById('captured').textContent=capturedText(core);
+  document.getElementById('captured').textContent=state.mode==='puzzle'?'':capturedText(core);
   document.getElementById('history').textContent=historyText();
+  document.getElementById('mode').textContent=state.mode==='puzzle'?'対局に戻る':'パズル';
+  document.getElementById('mode').style.display=manaChessConfig.mode==='both'?'':'none';
+  document.getElementById('nextPuzzle').style.display=state.mode==='puzzle'&&manaChessConfig.allowNextPuzzle?'':'none';
+  document.getElementById('undo').textContent=state.mode==='puzzle'?'やり直す':'1手戻す';
+  document.getElementById('difficulty').style.display=state.mode==='puzzle'?'none':'';
   document.getElementById('difficulty').textContent='強さ：'+(state.difficulty==='normal'?'ふつう':'やさしい');
+  document.getElementById('resign').style.display=state.mode==='puzzle'?'none':'';
   document.getElementById('resign').textContent=state.confirmResign?'本当に投了？':'投了';
   const boardEl=document.getElementById('board');
   boardEl.innerHTML='';
@@ -522,6 +987,7 @@ function terminalMessage(core,lastColor){
   return null;
 }
 function executeUserMove(move){
+  if(state.mode==='puzzle'){executePuzzleMove(move);return;}
   const derived=deriveState();
   const userSAN=moveToSAN(derived.core,move);
   let core=applyMove(derived.core,move);
@@ -588,9 +1054,32 @@ function choosePromotion(t){
   })[0];
   if(move)executeUserMove(move);
 }
+document.getElementById('mode').addEventListener('click',function(){
+  toggleMode();
+});
+document.getElementById('nextPuzzle').addEventListener('click',function(){
+  if(state.mode==='puzzle'&&manaChessConfig.allowNextPuzzle)startPuzzle(((state.puzzleIndex||0)+1)%PUZZLES.length);
+});
 document.getElementById('hint').addEventListener('click',function(){
   const core=deriveState().core;
   if(state.gameOver||core.turn!=='w'||state.pendingPromotion)return;
+  if(state.mode==='puzzle'){
+    const puzzle=currentPuzzle();
+    if(state.hints>=1){
+      const move=((puzzle.type==='tactic'
+        ?firstTacticSolution(core,puzzle,materialBalance(parseFEN(puzzle.fen)),puzzleRemaining())
+        :firstMateSolution(core,puzzleRemaining()))||{}).key;
+      if(move){
+        save(Object.assign({},state,{
+          selected:move.from,hintMove:{from:move.from,to:move.to},hints:state.hints+1,
+          status:'ヒントだよ。'+moveToSAN(core,move)+' を見てみてね。'
+        }));
+        return;
+      }
+    }
+    save(Object.assign({},state,{hints:state.hints+1,status:'ヒントだよ。'+puzzle.hint}));
+    return;
+  }
   const move=bestMove(core);
   if(!move)return;
   save(Object.assign({},state,{
@@ -599,6 +1088,7 @@ document.getElementById('hint').addEventListener('click',function(){
   }));
 });
 document.getElementById('undo').addEventListener('click',function(){
+  if(state.mode==='puzzle'){startPuzzle(state.puzzleIndex||0);return;}
   const moves=state.moves||[];
   if(!moves.length)return;
   const remove=moves.length>=2?2:1;
@@ -620,15 +1110,17 @@ document.getElementById('resign').addEventListener('click',function(){
   save(Object.assign({},state,{gameOver:true,confirmResign:false,selected:null,status:'投了だね。指してくれてありがとう。振り返りたくなったら声をかけてね。'}));
 });
 document.getElementById('reset').addEventListener('click',function(){
+  if(state.mode==='puzzle'){startPuzzle(state.puzzleIndex||0);return;}
   const fresh=freshState();
   fresh.difficulty=state.difficulty;
+  fresh.savedPuzzle=state.savedPuzzle;
   save(fresh);
 });
 window.addEventListener('hatch-widget-state',function(e){
   const incoming=e.detail.state;
   if(!incoming)return;
   if(typeof incoming.revision==='number'&&state&&typeof state.revision==='number'&&incoming.revision<state.revision)return;
-  state=incoming;
+  state=normalizeStateForConfig(incoming);
   render();
 });
 render();

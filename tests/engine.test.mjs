@@ -160,3 +160,28 @@ describe('AI（chooseMove / bestMove）', () => {
     assert.equal(M.chooseMove(fen('7k/5Q2/6K1/8/8/8/8/8 b - - 0 1'), 'gentle'), null);
   });
 });
+
+describe('パズル（PUZZLES / validatePuzzle）', () => {
+  test('問題の id が重複していない', () => {
+    const ids = M.PUZZLES.map((p) => p.id);
+    assert.equal(new Set(ids).size, ids.length);
+  });
+  for (const puzzle of M.PUZZLES) {
+    test(`${puzzle.id}：白番の合法な局面で、正解の初手が 1 つだけ`, () => {
+      const core = M.parseFEN(puzzle.fen);
+      assert.equal(core.turn, 'w');
+      assert.equal(M.gameStatus(core), 'playing');
+      for (const key of ['title', 'theme', 'hint', 'explanation']) assert.ok(puzzle[key], key);
+      const result = M.validatePuzzle(puzzle);
+      assert.equal(result.valid, true, JSON.stringify(result.solutions.map((s) => s.keySAN)));
+    });
+  }
+  test('詰みのない局面はメイト問題として無効', () => {
+    const result = M.validatePuzzle({ type: 'mate', mateIn: 2, fen: '4k3/8/8/8/8/8/8/4K3 w - - 0 1' });
+    assert.equal(result.valid, false);
+  });
+  test('1 手詰めの局面は 2 手詰めの問題として無効', () => {
+    const result = M.validatePuzzle({ type: 'mate', mateIn: 2, fen: '6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1' });
+    assert.equal(result.valid, false);
+  });
+});
