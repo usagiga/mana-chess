@@ -242,3 +242,27 @@ describe('決着後の1手戻す', () => {
     assert.equal(await pieceAt('d2'), W.p);
   });
 });
+
+describe('読み込み時の初期化', () => {
+  // 色の抽選（Math.random）が呼ばれたかで、新規対局の準備が走ったかを見る
+  const countRandom = () => context.addInitScript(() => {
+    window.__randomCalls = 0;
+    const original = Math.random;
+    Math.random = () => { window.__randomCalls++; return original(); };
+  });
+
+  test('保存データがなければ、新規対局の準備をする（色を抽選する）', async () => {
+    await countRandom();
+    await page.reload();
+    assert.ok(await page.evaluate(() => window.__randomCalls) >= 1);
+  });
+
+  test('保存済みの対局があれば、新規対局の準備をせずにそのまま続きを表示する', async () => {
+    await play('e2', 'e4');
+    const history = await text('history');
+    await countRandom();
+    await page.reload();
+    assert.equal(await page.evaluate(() => window.__randomCalls), 0);
+    assert.equal(await text('history'), history);
+  });
+});

@@ -802,7 +802,9 @@ const widgetBridge=window.hatchWidget||window.manaChessStateBridge||{
   getState:function(defaults){return memoryState||defaults;},
   setState:function(next){memoryState=next;}
 };
-let state=normalizeStateForConfig(widgetBridge.getState(seededState()));
+// 保存済み状態があるときは、新規対局用の状態を作らずに済ませる。
+const storedState=widgetBridge.getState(null);
+let state=normalizeStateForConfig(storedState||seededState());
 function deriveState(){
   return replaySANHistory(state.moves||[],parseFEN(state.baseFEN));
 }
