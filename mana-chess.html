@@ -1,4 +1,4 @@
-<div class="wrap" id="manaChess" data-mode="both" data-puzzle-index="0">
+<div class="wrap" id="manaChess" data-mode="both" data-puzzle-index="0" data-player-color="random">
   <div id="status"></div>
   <div id="captured"></div>
   <div id="board"></div>
@@ -684,6 +684,20 @@ const glyph={
  * パズル固定では「次の問題」を隠すのがデフォルト。表示したい場合は
  * allowNextPuzzle:true（data属性では data-allow-next-puzzle="true"）を付ける。
  * 保存済み状態が設定と違うモードでも、表示時に設定側へ寄せる。
+ *
+ * 対局で使う色は playerColor で指定する。
+ *   window.manaChessConfig = {playerColor:'random'};
+ *   window.manaChessConfig = {playerColor:'white'};
+ *   window.manaChessConfig = {playerColor:'black'};
+ * data属性では data-player-color="random" / "white" / "black" と書く。
+ * playerColor が window.manaChessConfig でも data属性でも指定されなければ白。
+ * ただし、このファイルのルート要素では 'random' を指定しているため、
+ * 新規対局と「最初から」ではランダムになる。読み込み時に既存の保存データが
+ * ある場合はそちらを優先し、playerColor を持たない旧保存データは白として
+ * 読み込む（読み込み時の再抽選はしない）。
+ * 'random' は通常の初期局面だけで抽選し、対局中は色を保存する。黒になった
+ * 場合はエンジンが白の初手を指し、盤面は黒が下になる向きで表示される。
+ * 局面を指定する終盤練習などでは、必要に応じて 'white' を明示すること。
  */
 function readManaChessConfig(){
   const root=document.getElementById('manaChess');
@@ -698,13 +712,57 @@ function readManaChessConfig(){
   if(external.allowNextPuzzle!==undefined)allowNextPuzzle=!!external.allowNextPuzzle;
   else if(dataset.allowNextPuzzle!==undefined)allowNextPuzzle=dataset.allowNextPuzzle==='true';
   else allowNextPuzzle=mode!=='puzzle';
+  const rawPlayerColor=external.playerColor!==undefined?external.playerColor:dataset.playerColor;
+  const playerColor={'white':'w','black':'b','w':'w','b':'b','random':'random'}[String(rawPlayerColor||'').toLowerCase()]||'w';
   return {
     mode:['game','puzzle','both'].indexOf(mode)>=0?mode:'both',
     puzzleIndex:puzzleIndex,
-    allowNextPuzzle:allowNextPuzzle
+    allowNextPuzzle:allowNextPuzzle,
+    playerColor:playerColor
   };
 }
 const manaChessConfig=readManaChessConfig();
+const STANDARD_START_FEN='rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+function playerColorFor(source){
+  return source&&source.mode!=='puzzle'&&source.playerColor==='b'?'b':'w';
+}
+function resolvedPlayerColor(game){
+  if(manaChessConfig.playerColor==='w'||manaChessConfig.playerColor==='b')return manaChessConfig.playerColor;
+  if(manaChessConfig.playerColor==='random'&&game.baseFEN===STANDARD_START_FEN){
+    return Math.random()<0.5?'w':'b';
+  }
+  return game.baseTurn==='b'?'b':'w';
+}
+function newGameState(source){
+  source=source||{};
+  const game=Object.assign({},freshState(),{
+    difficulty:source.difficulty||'gentle',
+    savedPuzzle:source.savedPuzzle||null,
+    playerColor:'w'
+  });
+  game.playerColor=resolvedPlayerColor(game);
+  const isStandardStart=game.baseFEN===STANDARD_START_FEN;
+  if(isStandardStart){
+    game.status='きみは'+(game.playerColor==='b'?'黒':'白')+'だよ。駒をタップして、移動先をタップしてね。';
+  }
+  let core=parseFEN(game.baseFEN);
+  if(core.turn!==game.playerColor){
+    const opening=chooseMove(core,game.difficulty);
+    if(opening){
+      const openingSAN=moveToSAN(core,opening);
+      const next=applyMove(core,opening);
+      const terminal=terminalMessage(next,core.turn,game.playerColor);
+      game.moves=[openingSAN];
+      game.lastMove={from:opening.from,to:opening.to};
+      game.gameOver=!!terminal;
+      game.status=terminal||('きみは'+(game.playerColor==='b'?'黒':'白')+'だよ。わたしは '+openingSAN+' だよ。きみの番だね。');
+    }else{
+      const terminal=terminalMessage(core,opp(core.turn),game.playerColor);
+      if(terminal){game.gameOver=true;game.status=terminal;}
+    }
+  }
+  return game;
+}
 function normalizeStateForConfig(input){
   const normalized=Object.assign({},freshState(),input||{});
   if(manaChessConfig.mode==='both')return normalized;
@@ -716,7 +774,9 @@ function normalizeStateForConfig(input){
         mode:'game',savedPuzzle:savedPuzzle,savedGame:null,difficulty:normalized.difficulty
       });
     }
-    return Object.assign({},freshState(),{savedPuzzle:savedPuzzle,difficulty:normalized.difficulty});
+    const game=newGameState(normalized);
+    game.savedPuzzle=savedPuzzle;
+    return game;
   }
   const index=manaChessConfig.puzzleIndex;
   if(normalized.mode==='puzzle'&&normalized.puzzleIndex===index)return normalized;
@@ -730,10 +790,10 @@ function normalizeStateForConfig(input){
   return puzzleState(index,normalized);
 }
 function freshState(){
-  return {revision:0,mode:'game',puzzleIndex:0,puzzleAttempts:0,puzzleSolved:false,savedGame:null,savedPuzzle:null,baseFEN:'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',baseTurn:'w',baseFull:1,historyLabel:'',moves:[],selected:null,lastMove:null,hintMove:null,status:'きみが白だよ。駒をタップして、移動先をタップしてね。',gameOver:false,hints:0,pendingPromotion:null,difficulty:'gentle',confirmResign:false};
+  return {revision:0,mode:'game',playerColor:'w',puzzleIndex:0,puzzleAttempts:0,puzzleSolved:false,savedGame:null,savedPuzzle:null,baseFEN:'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',baseTurn:'w',baseFull:1,historyLabel:'',moves:[],selected:null,lastMove:null,hintMove:null,status:'きみが白だよ。駒をタップして、移動先をタップしてね。',gameOver:false,hints:0,pendingPromotion:null,difficulty:'gentle',confirmResign:false};
 }
 function seededState(){
-  return freshState();
+  return newGameState();
 }
 // MuseではhatchWidget、単体ページではshell.htmlが用意する
 // manaChessStateBridgeを使う。どちらも無い場合はメモリ内だけに保持する。
@@ -755,7 +815,7 @@ function save(next){
 }
 function legalFrom(sq,core){
   core=core||deriveState().core;
-  return genLegal(core,'w').filter(function(m){return m.from===sq;});
+  return genLegal(core,playerColorFor(state)).filter(function(m){return m.from===sq;});
 }
 function currentPuzzle(){
   return PUZZLES[state.puzzleIndex||0]||PUZZLES[0];
@@ -799,7 +859,7 @@ function toggleMode(){
     return;
   }
   const savedPuzzle=snapshotState(state);
-  const game=state.savedGame?Object.assign({},freshState(),state.savedGame):freshState();
+  const game=state.savedGame?Object.assign({},freshState(),state.savedGame):newGameState(state);
   save(Object.assign({},game,{
     mode:'game',savedPuzzle:savedPuzzle,savedGame:null,difficulty:state.difficulty
   }));
@@ -931,8 +991,11 @@ function render(){
   const dests={};
   for(const m of legal)dests[m.to]=m;
   const checkSq=inCheck(core,core.turn)?findKing(core.board,core.turn):-1;
-  for(let i=0;i<64;i++){
+  const flipped=playerColorFor(state)==='b';
+  for(let displayIndex=0;displayIndex<64;displayIndex++){
+    const i=flipped?63-displayIndex:displayIndex;
     const f=i%8,r=Math.floor(i/8);
+    const displayFile=displayIndex%8,displayRank=Math.floor(displayIndex/8);
     const btn=document.createElement('button');
     btn.type='button';
     let cls='sq '+(((f+r)%2===1)?'dark':'light');
@@ -942,8 +1005,8 @@ function render(){
     if(checkSq===i)cls+=' check';
     btn.className=cls;
     btn.setAttribute('aria-label',sqName(i));
-    if(f===0){const c=document.createElement('span');c.className='coord rank';c.textContent=8-r;btn.appendChild(c);}
-    if(r===7){const c=document.createElement('span');c.className='coord file';c.textContent=FILES[f];btn.appendChild(c);}
+    if(displayFile===0){const c=document.createElement('span');c.className='coord rank';c.textContent=8-r;btn.appendChild(c);}
+    if(displayRank===7){const c=document.createElement('span');c.className='coord file';c.textContent=FILES[f];btn.appendChild(c);}
     const p=core.board[i];
     if(p){
       const el=document.createElement('span');
@@ -969,7 +1032,7 @@ function render(){
     for(const t of ['q','n','r','b']){
       const b=document.createElement('button');
       b.type='button';
-      b.textContent=glyph.w[t];
+      b.textContent=glyph[playerColorFor(state)][t];
       b.setAttribute('aria-label',{q:'クイーン',n:'ナイト',r:'ルーク',b:'ビショップ'}[t]);
       b.addEventListener('click',function(){choosePromotion(t);});
       promo.appendChild(b);
@@ -978,9 +1041,9 @@ function render(){
     promo.style.display='none';
   }
 }
-function terminalMessage(core,lastColor){
+function terminalMessage(core,lastColor,userColor){
   const st=gameStatus(core);
-  if(st==='checkmate')return lastColor==='w'?'チェックメイト！きみの勝ちだよ。よくできました。':'チェックメイト。わたしの勝ちだね。最後まで指してくれてありがとう。';
+  if(st==='checkmate')return lastColor===(userColor||'w')?'チェックメイト！きみの勝ちだよ。よくできました。':'チェックメイト。わたしの勝ちだね。最後まで指してくれてありがとう。';
   if(st==='stalemate')return 'ステイルメイトで引き分けだよ。';
   if(st==='fifty')return '50手ルールで引き分けだよ。';
   if(st==='material')return 'メイトできる駒が残っていないから引き分けだよ。';
@@ -995,7 +1058,8 @@ function executeUserMove(move){
   let counts=Object.assign({},derived.positionCounts);
   counts[positionKey(core)]=(counts[positionKey(core)]||0)+1;
   let lastMove={from:move.from,to:move.to};
-  let message=terminalMessage(core,'w');
+  const userColor=playerColorFor(state);
+  let message=terminalMessage(core,userColor,userColor);
   if(!message&&counts[positionKey(core)]>=3)message='同じ局面が3回出たから引き分けだよ。';
   if(!message){
     const reply=chooseMove(core,state.difficulty);
@@ -1005,7 +1069,7 @@ function executeUserMove(move){
       moves=moves.concat([replySAN]);
       counts[positionKey(core)]=(counts[positionKey(core)]||0)+1;
       lastMove={from:reply.from,to:reply.to};
-      message=terminalMessage(core,'b');
+      message=terminalMessage(core,opp(userColor),userColor);
       if(!message&&counts[positionKey(core)]>=3)message='同じ局面が3回出たから引き分けだよ。';
       if(!message){
         message='きみは '+userSAN+'、わたしは '+replySAN+' だよ。';
@@ -1016,23 +1080,24 @@ function executeUserMove(move){
   }
   save(Object.assign({},state,{
     moves:moves,selected:null,lastMove:lastMove,hintMove:null,
-    status:message,gameOver:!!terminalMessage(core,core.turn==='w'?'b':'w')||message.indexOf('引き分け')>=0,
+    status:message,gameOver:!!terminalMessage(core,opp(core.turn),userColor)||message.indexOf('引き分け')>=0,
     pendingPromotion:null,confirmResign:false
   }));
 }
 function onSquare(sq){
   const core=deriveState().core;
-  if(state.gameOver||state.pendingPromotion||core.turn!=='w')return;
+  const userColor=playerColorFor(state);
+  if(state.gameOver||state.pendingPromotion||core.turn!==userColor)return;
   const piece=core.board[sq];
   if(state.selected===null){
-    if(piece&&colorOf(piece)==='w')save(Object.assign({},state,{selected:sq,hintMove:null,confirmResign:false}));
+    if(piece&&colorOf(piece)===userColor)save(Object.assign({},state,{selected:sq,hintMove:null,confirmResign:false}));
     return;
   }
   if(sq===state.selected){
     save(Object.assign({},state,{selected:null}));
     return;
   }
-  if(piece&&colorOf(piece)==='w'){
+  if(piece&&colorOf(piece)===userColor){
     save(Object.assign({},state,{selected:sq,hintMove:null}));
     return;
   }
@@ -1062,7 +1127,7 @@ document.getElementById('nextPuzzle').addEventListener('click',function(){
 });
 document.getElementById('hint').addEventListener('click',function(){
   const core=deriveState().core;
-  if(state.gameOver||core.turn!=='w'||state.pendingPromotion)return;
+  if(state.gameOver||core.turn!==playerColorFor(state)||state.pendingPromotion)return;
   if(state.mode==='puzzle'){
     const puzzle=currentPuzzle();
     if(state.hints>=1){
@@ -1091,9 +1156,12 @@ document.getElementById('undo').addEventListener('click',function(){
   if(state.mode==='puzzle'){startPuzzle(state.puzzleIndex||0);return;}
   const moves=state.moves||[];
   if(!moves.length)return;
-  // 最後の手が白（きみ）ならその1手だけ、黒（わたし）なら白と黒の1往復を戻す。
-  // 決着が白の手で付いた場合に2手戻すと黒番の局面になり、続きを操作できなくなるため。
-  const remove=(moves.length%2===1)===(state.baseTurn!=='b')?1:Math.min(2,moves.length);
+  // 最後の手が自分の手ならその1手だけ、相手の手なら自分の手と相手の手の
+  // 1往復を戻し、自分の手番の局面へ戻す。相手の初手だけがある場合は戻さない。
+  const userColor=playerColorFor(state);
+  const lastColor=(moves.length%2===1)?(state.baseTurn||'w'):opp(state.baseTurn||'w');
+  const remove=lastColor===userColor?1:2;
+  if(remove>moves.length)return;
   save(Object.assign({},state,{
     moves:moves.slice(0,-remove),selected:null,hintMove:null,lastMove:null,gameOver:false,pendingPromotion:null,confirmResign:false,
     status:'1手戻したよ。ゆっくり考えて大丈夫だよ。'
@@ -1113,10 +1181,7 @@ document.getElementById('resign').addEventListener('click',function(){
 });
 document.getElementById('reset').addEventListener('click',function(){
   if(state.mode==='puzzle'){startPuzzle(state.puzzleIndex||0);return;}
-  const fresh=freshState();
-  fresh.difficulty=state.difficulty;
-  fresh.savedPuzzle=state.savedPuzzle;
-  save(fresh);
+  save(newGameState(state));
 });
 window.addEventListener('hatch-widget-state',function(e){
   const incoming=e.detail.state;
