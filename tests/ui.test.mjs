@@ -41,15 +41,15 @@ const pieceAt = (name) => sq(name).locator('.piece').textContent({ timeout: 1000
 const play = async (from, to) => { await sq(from).click(); await sq(to).click(); };
 
 // 任意の局面から始めたいときは、保存済みの状態を書き換えて読み込み直す
-async function startFrom(fen) {
-  await page.evaluate((baseFEN) => {
+async function startFrom(fen, moves = []) {
+  await page.evaluate(([baseFEN, moves]) => {
     const [, turn, , , , full] = baseFEN.split(' ');
     localStorage.setItem('mana-chess-state', JSON.stringify({
-      revision: 0, baseFEN, baseTurn: turn, baseFull: Number(full), historyLabel: '', moves: [],
+      revision: 0, baseFEN, baseTurn: turn, baseFull: Number(full), historyLabel: '', moves,
       selected: null, lastMove: null, hintMove: null, status: 'テスト局面', gameOver: false,
       hints: 0, pendingPromotion: null, difficulty: 'gentle', confirmResign: false,
     }));
-  }, fen);
+  }, [fen, moves]);
   await page.reload();
 }
 
@@ -215,5 +215,29 @@ describe('パズル', () => {
     assert.equal(await page.locator('#nextPuzzle').isVisible(), false);
     await play('e1', 'e7');
     assert.match(await text('status'), /よくできました。ルークのピンだね/);
+  });
+});
+
+describe('決着後の1手戻す', () => {
+  test('白の手で詰ませたあとは、白の 1 手だけ戻して白番で続けられる', async () => {
+    // 白 Kf1、黒 Kh8 と指したあと、白が Ra8# で詰ませる（黒の応手はない）
+    await startFrom('6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1', ['Kf1', 'Kh8']);
+    await play('a1', 'a8');
+    assert.match(await text('status'), /チェックメイト！きみの勝ち/);
+    await page.click('#undo');
+    assert.equal(await pieceAt('a1'), W.r);
+    assert.equal(await pieceAt('h8'), B.k);
+    assert.match(await text('history'), /^1\. Kf1 Kh8$/);
+    // 白番に戻っているので、続けて駒を動かせる
+    await sq('a1').click();
+    assert.match(await sq('a1').getAttribute('class'), /selected/);
+  });
+
+  test('黒の手で終わったあとは、これまでどおり白と黒の 1 往復を戻す', async () => {
+    await play('e2', 'e4');
+    await play('d2', 'd4');
+    await page.click('#undo');
+    assert.match(await text('history'), /^1\. e4 \S+$/);
+    assert.equal(await pieceAt('d2'), W.p);
   });
 });

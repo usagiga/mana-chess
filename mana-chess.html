@@ -1091,7 +1091,9 @@ document.getElementById('undo').addEventListener('click',function(){
   if(state.mode==='puzzle'){startPuzzle(state.puzzleIndex||0);return;}
   const moves=state.moves||[];
   if(!moves.length)return;
-  const remove=moves.length>=2?2:1;
+  // 最後の手が白（きみ）ならその1手だけ、黒（わたし）なら白と黒の1往復を戻す。
+  // 決着が白の手で付いた場合に2手戻すと黒番の局面になり、続きを操作できなくなるため。
+  const remove=(moves.length%2===1)===(state.baseTurn!=='b')?1:Math.min(2,moves.length);
   save(Object.assign({},state,{
     moves:moves.slice(0,-remove),selected:null,hintMove:null,lastMove:null,gameOver:false,pendingPromotion:null,confirmResign:false,
     status:'1手戻したよ。ゆっくり考えて大丈夫だよ。'
