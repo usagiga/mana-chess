@@ -61,7 +61,8 @@ describe('画面', () => {
     assert.equal(await pieceAt('e1'), W.k);
     assert.equal(await pieceAt('d8'), B.q);
     assert.equal(await pieceAt('e7'), B.p);
-    assert.match(await text('status'), /きみが白だよ/);
+    // Math.random を 0 に固定しているので、色の抽選では白になる
+    assert.match(await text('status'), /きみは白だよ/);
   });
 
   test('駒を選ぶと移動先が表示される', async () => {
