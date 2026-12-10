@@ -15,7 +15,7 @@
   <div id="history"></div>
 </div>
 <style>
-  .wrap{--total:560px;--chrome:200px;box-sizing:border-box;width:min(100%,540px,calc(var(--total) - var(--chrome)));margin:0 auto;color:var(--hatch-widget-text);font-family:system-ui,-apple-system,sans-serif}
+  .wrap{--total:560px;--chrome:200px;box-sizing:border-box;max-width:540px;width:min(100%,540px,calc(var(--total) - var(--chrome)));margin:0 auto;color:var(--hatch-widget-text);font-family:system-ui,-apple-system,sans-serif}
   #status{min-height:2.7em;display:flex;align-items:center;justify-content:center;text-align:center;font-size:15px;line-height:1.45;padding:4px 8px 6px}
   #captured{min-height:1.4em;text-align:center;font-size:17px;line-height:1.35;color:var(--hatch-widget-muted);padding:0 4px 6px;font-family:"Apple Symbols","Segoe UI Symbol","Noto Sans Symbols 2","DejaVu Sans",system-ui,-apple-system,sans-serif}
   #board{display:grid;grid-template-columns:repeat(8,1fr);width:100%;aspect-ratio:1;container-type:inline-size;border:2px solid var(--hatch-widget-border);border-radius:8px;overflow:hidden;box-sizing:border-box}
@@ -978,7 +978,7 @@ function render(){
   const core=deriveState().core;
   document.getElementById('status').textContent=state.status;
   document.getElementById('captured').textContent=state.mode==='puzzle'?'':capturedText(core);
-  document.getElementById('history').textContent=historyText();
+  const historyEl=document.getElementById('history');historyEl.textContent=historyText();historyEl.scrollTop=historyEl.scrollHeight;
   document.getElementById('mode').textContent=state.mode==='puzzle'?'対局に戻る':'パズル';
   document.getElementById('mode').style.display=manaChessConfig.mode==='both'?'':'none';
   document.getElementById('nextPuzzle').style.display=state.mode==='puzzle'&&manaChessConfig.allowNextPuzzle?'':'none';
