@@ -1,0 +1,44 @@
+name: Attach release assets
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+
+  upload:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      # リリースにファイルを添付するために必要
+      contents: write
+    steps:
+      # release イベントではリリースのタグのコミットがチェックアウトされる
+      # このリポジトリは SHA-256 形式。actions/checkout は v6.0.3 以降で SHA-256 に対応
+      - uses: actions/checkout@v7
+
+      - name: Build site
+        run: ./scripts/build-site.sh _site
+
+      - name: Prepare assets
+        run: |
+          mkdir -p dist
+          cp mana-chess.html dist/mana-chess-for-muse.html
+          cp _site/index.html dist/mana-chess-for-browser.html
+
+      - name: Upload assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        # --clobber: 再実行時は同名のファイルを上書きする
+        run: |
+          gh release upload "$TAG" \
+            dist/mana-chess-for-muse.html \
+            dist/mana-chess-for-browser.html \
+            --repo "$GITHUB_REPOSITORY" \
+            --clobber
