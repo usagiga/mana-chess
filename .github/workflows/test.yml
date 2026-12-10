@@ -42,11 +42,13 @@ jobs:
       - run: npm ci
       # Ubuntu 26.04 のランナーには、Ubuntu 本家のリポジトリや universe が apt に
       # 登録されていない版がある。そのままだと Playwright が入れるフォント
-      # （fonts-unifont など）が見つからないので、足りなければ登録しておく
+      # （fonts-unifont など、universe のパッケージ）が見つからないので、
+      # universe を有効にしても取得できなければ本家のリポジトリを登録する
       - name: apt のリポジトリを整える
         run: |
+          sudo add-apt-repository --yes --no-update universe
           sudo apt-get update
-          if ! apt-cache policy | grep -q 'archive\.ubuntu\.com/ubuntu'; then
+          if [ -z "$(apt-cache madison fonts-unifont)" ]; then
             codename=$(. /etc/os-release && echo "$VERSION_CODENAME")
             printf '%s\n' \
               'Types: deb' \
@@ -55,8 +57,7 @@ jobs:
               'Components: main universe' \
               'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg' \
               | sudo tee /etc/apt/sources.list.d/ubuntu-archive.sources
+            sudo apt-get update
           fi
-          sudo add-apt-repository --yes --no-update universe
-          sudo apt-get update
       - run: npx playwright install --with-deps chromium
       - run: npm run test:ui
