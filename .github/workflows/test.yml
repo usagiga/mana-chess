@@ -44,6 +44,7 @@ jobs:
       # 登録されていない版がある。そのままだと Playwright が入れるフォント
       # （fonts-unifont など、universe のパッケージ）が見つからないので、
       # universe を有効にしても取得できなければ本家のリポジトリを登録する
+      # （動作確認用のコメント。この PR はマージせずに閉じる）
       - name: apt のリポジトリを整える
         run: |
           sudo add-apt-repository --yes --no-update universe
