@@ -15,10 +15,10 @@
   <div id="history"></div>
 </div>
 <style>
-  .wrap{box-sizing:border-box;max-width:540px;margin:0 auto;color:var(--hatch-widget-text);font-family:system-ui,-apple-system,sans-serif}
+  .wrap{--total:560px;--chrome:200px;box-sizing:border-box;width:min(100%,540px,calc(var(--total) - var(--chrome)));margin:0 auto;color:var(--hatch-widget-text);font-family:system-ui,-apple-system,sans-serif}
   #status{min-height:2.7em;display:flex;align-items:center;justify-content:center;text-align:center;font-size:15px;line-height:1.45;padding:4px 8px 6px}
   #captured{min-height:1.4em;text-align:center;font-size:17px;line-height:1.35;color:var(--hatch-widget-muted);padding:0 4px 6px;font-family:"Apple Symbols","Segoe UI Symbol","Noto Sans Symbols 2","DejaVu Sans",system-ui,-apple-system,sans-serif}
-  #board{display:grid;grid-template-columns:repeat(8,1fr);width:100%;aspect-ratio:1;border:2px solid var(--hatch-widget-border);border-radius:8px;overflow:hidden;box-sizing:border-box}
+  #board{display:grid;grid-template-columns:repeat(8,1fr);width:100%;aspect-ratio:1;container-type:inline-size;border:2px solid var(--hatch-widget-border);border-radius:8px;overflow:hidden;box-sizing:border-box}
   .sq{position:relative;border:0;padding:0;margin:0;aspect-ratio:1;cursor:pointer;display:flex;align-items:center;justify-content:center}
   .light{background:#ecd7b0}
   .dark{background:#b58863}
@@ -27,7 +27,7 @@
   .selected.last{box-shadow:inset 0 0 0 4px var(--hatch-widget-accent),inset 0 0 0 8px rgba(250,204,21,.65)}
   .hintmove{box-shadow:inset 0 0 0 4px rgba(34,197,94,.9)}
   .check{box-shadow:inset 0 0 0 5px rgba(220,38,38,.95)}
-  .piece{width:82%;height:82%;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:clamp(27px,7.5vw,43px);font-weight:400;line-height:1;pointer-events:none;position:relative;z-index:2;box-sizing:border-box;font-family:"Apple Symbols","Segoe UI Symbol","Noto Sans Symbols 2","DejaVu Sans",sans-serif}
+  .piece{width:82%;height:82%;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:clamp(24px,8.5cqw,43px);font-weight:400;line-height:1;pointer-events:none;position:relative;z-index:2;box-sizing:border-box;font-family:"Apple Symbols","Segoe UI Symbol","Noto Sans Symbols 2","DejaVu Sans",sans-serif}
   .white{background:#fff;color:#111;border:2px solid #222;box-shadow:0 1px 3px rgba(0,0,0,.35)}
   .black{background:#111;color:#fff;border:2px solid #000;box-shadow:0 1px 3px rgba(0,0,0,.35)}
   .coord{position:absolute;font-size:10px;font-weight:600;pointer-events:none;opacity:.8;z-index:1}
@@ -41,7 +41,7 @@
   #promotion button,#controls button{padding:7px 12px;border-radius:999px;border:1px solid var(--hatch-widget-border);background:var(--hatch-widget-surface);color:var(--hatch-widget-text);font-size:13px;cursor:pointer}
   #promotion button{font-size:30px;font-weight:400;line-height:1;padding:5px 14px;font-family:"Apple Symbols","Segoe UI Symbol","Noto Sans Symbols 2","DejaVu Sans",sans-serif}
   #controls{display:flex;gap:7px;justify-content:center;flex-wrap:wrap;padding:10px 0 4px}
-  #history{font-size:13px;line-height:1.55;color:var(--hatch-widget-muted);text-align:center;padding:6px 4px 2px;word-break:break-word}
+  #history{font-size:13px;line-height:1.55;color:var(--hatch-widget-muted);text-align:center;padding:6px 4px 2px;word-break:break-word;height:1.55em;overflow-y:auto}
 </style>
 <script>
 (function(){
